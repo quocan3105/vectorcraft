@@ -95,12 +95,18 @@ pub fn start() {
     wasm_bindgen_futures::spawn_local(async move {
         // Before the first frame, which looks for copies a crash left behind.
         let locks = WebLocks::start(RECOVERY_PREFIX).await;
-        // Fallback fonts the first frame needs (Noto Sans Arabic), fetched while the loading text
-        // shows; the rest load in the background once the app runs.
-        crate::fonts::load_startup_fonts().await;
+        // Fast instant-boot: fetch startup fonts asynchronously in the background instead of
+        // blocking first paint for up to 20s per face on slow/offline networks.
+        wasm_bindgen_futures::spawn_local(async {
+            let _ = crate::fonts::load_startup_fonts().await;
+        });
         let inbox = OpenInboxes::default();
         // Files from the hosting page open as the page script's do (`crate::host`).
         let bridge = crate::host::Bridge::connect(&canvas, inbox.page.clone());
+        let pointers = SharedPointers::default();
+        if query_param("spen").is_some_and(|v| v.eq_ignore_ascii_case("eraser")) {
+            pointers.borrow_mut().set_spen_eraser(true);
+        }
         let host = Host {
             runner: eframe::WebRunner::new(),
             inbox,
@@ -108,7 +114,7 @@ pub fn start() {
             drag: DragPos::default(),
             pasted: Rc::default(),
             reads: ReadBudget::default(),
-            pointers: SharedPointers::default(),
+            pointers,
             ctx: crate::keys::ContextSlot::default(),
             locks,
             restarts: 0,
@@ -116,6 +122,7 @@ pub fn start() {
         };
         track_paste(&host.pasted, &host.reads);
         crate::keys::keep_app_keys(host.ctx.clone());
+        listen_fullscreen_keyboard_lock();
         run(host, canvas, None).await;
     });
 }
@@ -131,6 +138,7 @@ struct Moving {
 /// a new one.
 async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Moving>) {
     track_drag(&canvas, &host.drag);
+    listen_contextmenu(&canvas);
     if let (Some(bridge), Some(_)) = (&host.bridge, &moving) {
         bridge.move_to(&canvas);
     }
@@ -215,7 +223,8 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
                     ctx.set_zoom_factor(scale.clamp(0.75, 1.75));
                 }
                 app.adopt_context(ctx);
-                Ok(Box::new(WebShell { app: Some(app), host, canvas: page, loss, dropped: FileDrops::default() }))
+                let viewport_lock = crate::viewport_lock::ViewportLock::from_query(&query());
+                Ok(Box::new(WebShell { app: Some(app), host, canvas: page, loss, dropped: FileDrops::default(), viewport_lock }))
             }),
         )
         .await;
@@ -249,12 +258,56 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
 /// The runner's options: wgpu (WebGPU where available, else WebGL2; `?webgl` forces WebGL2).
 fn web_options() -> eframe::WebOptions {
     let mut options = eframe::WebOptions::default();
-    if query().contains("webgl")
-        && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup
-    {
-        create.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
+        create.power_preference = eframe::wgpu::PowerPreference::HighPerformance;
+        if query().contains("webgl") {
+            create.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+        }
     }
     options
+}
+
+/// Suppresses the browser's native context menu on the canvas so S Pen barrel button & Book
+/// Cover / Magic Keyboard right-clicks reach VectorCraft's own context menus.
+fn listen_contextmenu(canvas: &web_sys::HtmlCanvasElement) {
+    let cb = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| {
+        e.prevent_default();
+    });
+    if canvas.add_event_listener_with_callback("contextmenu", cb.as_ref().unchecked_ref()).is_ok() {
+        cb.forget();
+    }
+}
+
+/// On Chromium / Android Chrome (Galaxy Tab S8), locks browser shortcuts (`Ctrl+T`, `Ctrl+W`,
+/// `Ctrl+N`, `Ctrl+R`, …) while fullscreen so they reach VectorCraft directly.
+fn listen_fullscreen_keyboard_lock() {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
+    let doc_cb = document.clone();
+    let cb = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+        let Some(nav) = web_sys::window().map(|w| w.navigator()) else { return };
+        let Ok(kb) = js_sys::Reflect::get(&nav, &"keyboard".into()) else { return };
+        if !kb.is_object() {
+            return;
+        }
+        if doc_cb.fullscreen_element().is_some() {
+            if let Ok(lock_fn) = js_sys::Reflect::get(&kb, &"lock".into())
+                && let Ok(func) = lock_fn.dyn_into::<js_sys::Function>()
+            {
+                let keys = js_sys::Array::new();
+                for k in ["KeyT", "KeyW", "KeyN", "KeyR", "KeyS", "KeyO", "KeyZ", "Equal", "Minus", "Digit0", "Escape"] {
+                    keys.push(&k.into());
+                }
+                let _ = func.call1(&kb, &keys);
+            }
+        } else if let Ok(unlock_fn) = js_sys::Reflect::get(&kb, &"unlock".into())
+            && let Ok(func) = unlock_fn.dyn_into::<js_sys::Function>()
+        {
+            let _ = func.call0(&kb);
+        }
+    });
+    if document.add_event_listener_with_callback("fullscreenchange", cb.as_ref().unchecked_ref()).is_ok() {
+        cb.forget();
+    }
 }
 
 /// Tell the UI the browser's languages (`?lang=es` in the address first, as `VECTORCRAFT_LOCALE`
@@ -453,6 +506,7 @@ struct WebShell {
     canvas: web_sys::HtmlCanvasElement,
     loss: GraphicsLoss,
     dropped: FileDrops,
+    viewport_lock: crate::viewport_lock::ViewportLock,
 }
 
 impl WebShell {
@@ -551,7 +605,15 @@ impl eframe::App for WebShell {
             if let Some(text) = unread.take_text() {
                 app.status(text);
             }
+            if let Some(view) = app.view_mut() {
+                self.viewport_lock.enforce(view);
+            }
             app.ui(ui);
+            let current_view = app.view_mut().map(|view| {
+                self.viewport_lock.enforce(view);
+                (view.rotation, view.zoom, (view.center.x, view.center.y))
+            });
+            self.viewport_lock.ui(&ctx, current_view);
             // The hosting page hears when unsaved changes appear or go away.
             if let Some(bridge) = &self.host.bridge {
                 bridge.report_dirty(app);

@@ -55,6 +55,8 @@ pub struct Pointers {
     source: PenSource,
     /// The pen whose finger wheel is read ([`Pointers::wheel`]).
     wheel: Option<Wheel>,
+    /// When enabled (`?spen=eraser`), Android S Pen side button (`button == 2`) maps to Eraser.
+    spen_eraser: bool,
     /// Every reading written into the source, in order.
     #[cfg(test)]
     readings: Vec<PointerSample>,
@@ -124,6 +126,12 @@ impl Pointers {
     /// The source the pen's samples go into, for the runtime install.
     pub fn pen(&self) -> PenSource {
         self.source.clone()
+    }
+
+    /// Maps Android S Pen side button (`button == 2`) to the Eraser tool (`?spen=eraser`).
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub fn set_spen_eraser(&mut self, enabled: bool) {
+        self.spen_eraser = enabled;
     }
 
     /// A pen pressed, moved or lifted with `pressure`, `wheel` and tilt (`tilt_x`, `tilt_y` in
@@ -209,9 +217,11 @@ impl Pointers {
                             return false;
                         }
                         // The eraser end presses like the tip; the tip and the eraser end each
-                        // set the end the pen is turned to.
+                        // set the end the pen is turned to. With `?spen=eraser`, the S Pen side
+                        // button (`button == 2` on Android) also selects the Eraser tool.
                         let (button, end) = match e.button {
                             ERASER_BUTTON => (PointerButton::Primary, Some(true)),
+                            2 if self.spen_eraser => (PointerButton::Primary, Some(true)),
                             number => match button(number) {
                                 Some(button) => (button, (number == 0).then_some(false)),
                                 None => return false,

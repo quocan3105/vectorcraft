@@ -43,6 +43,8 @@ mod plugin_workers;
 mod read_budget;
 #[cfg(any(target_arch = "wasm32", test))]
 mod saved_files;
+#[cfg(any(target_arch = "wasm32", test))]
+mod viewport_lock;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

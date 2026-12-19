@@ -6,7 +6,7 @@ xtask = "run --package xtask --"
 # needs Chrome/Edge 91+, Firefox 89+ or Safari 16.4+. A RUSTFLAGS environment variable replaces
 # these flags.
 [target.wasm32-unknown-unknown]
-rustflags = ["-C", "target-feature=+simd128"]
+rustflags = ["-C", "target-feature=+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext"]
 
 # Apple silicon macOS: rustc's default asynchronous unwind tables add epilogue CFI that the arm64
 # compact unwind format cannot encode, so almost every function gets a DWARF __eh_frame entry. In

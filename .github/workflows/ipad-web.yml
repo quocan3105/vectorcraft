@@ -136,11 +136,13 @@ jobs:
         run: |
           set -euo pipefail
           notes="Bản VectorCraft web tối ưu cho iPad Pro 2020 (A12Z, 6 GB RAM, iPadOS 27, Apple Pencil 2 tilt + pressure + palm rejection, Magic Keyboard, giữ giao diện Illustrator desktop, wasm-opt -O2).\nNguồn: ${VERSION_NAME} @ ${GITHUB_SHA::12}"
-          if gh release view ipad-latest >/dev/null 2>&1; then
-            gh release upload ipad-latest dist/vectorcraft-web-ipad.zip --clobber
-            gh release edit ipad-latest --title "VectorCraft iPad 2020 (${VERSION_NAME})" --notes "$(printf '%b' "$notes")"
+          if gh release view ipad-latest -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload ipad-latest dist/vectorcraft-web-ipad.zip -R "${{ github.repository }}" --clobber
+            gh release edit ipad-latest -R "${{ github.repository }}" --title "VectorCraft iPad 2020 (${VERSION_NAME})" --notes "$(printf '%b' "$notes")"
           else
             gh release create ipad-latest dist/vectorcraft-web-ipad.zip \
+              -R "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
               --title "VectorCraft iPad 2020 (${VERSION_NAME})" \
               --notes "$(printf '%b' "$notes")" \
               --prerelease

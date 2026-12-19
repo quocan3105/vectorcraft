@@ -201,9 +201,19 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
                         if let Err(e) = crate::api::install() {
                             log::error!("vectorcraft-web: couldn't install window.vectorcraft: {}", js_err(e));
                         }
-                        VectorcraftApp::new(Session::new(), services).with_control(control_rx)
+                        let mut app = VectorcraftApp::new(Session::new(), services).with_control(control_rx);
+                        // Keep the classic Illustrator desktop workspace on iPad instead of
+                        // auto-switching to Touch (pass ?touch-ui to opt back in). Touch gestures
+                        // (2-finger undo, 3-finger redo, pinch-zoom, 2-finger pan) stay enabled.
+                        if !query().trim_start_matches('?').split('&').any(|kv| kv == "touch-ui") {
+                            app.session.prefs.touch_workspace = false;
+                        }
+                        app
                     }
                 };
+                if let Some(scale) = query_param("scale").and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite()) {
+                    ctx.set_zoom_factor(scale.clamp(0.75, 1.75));
+                }
                 app.adopt_context(ctx);
                 Ok(Box::new(WebShell { app: Some(app), host, canvas: page, loss, dropped: FileDrops::default() }))
             }),

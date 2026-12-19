@@ -1,0 +1,91 @@
+# Build VectorCraft web tối ưu cho iPad Pro 2020 (A12Z, 6 GB RAM, iPadOS 27, Apple Pencil 2, Magic Keyboard).
+# Chạy hoàn toàn trên GitHub Actions (ubuntu-latest).
+name: iPad Web Build
+
+on:
+  push:
+    branches: [ipad-2020]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipad-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Checkout craft-fonts (UI & web fonts)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: storytold/craft-fonts
+          ref: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c
+          path: craft-fonts
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: true
+          cache-on-failure: true
+
+      - name: Install trunk
+        uses: storytold/craft-common-actions/actions/install-trunk@main
+        with:
+          trunk-version: "0.21.14"
+
+      - name: Run vectorcraft-web unit tests
+        run: cargo test -p vectorcraft-web --locked
+
+      - name: Build and package web release
+        env:
+          CRAFT_FONTS_DIR: ${{ hashFiles('craft-fonts/fonts/manifest.txt') != '' && format('{0}/craft-fonts', github.workspace) || '' }}
+          VECTORCRAFT_BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Avoid checking out craft-fonts inside workspace breaking anything; trunk post_build handles relative/abs CRAFT_FONTS_DIR.
+          packaging/web/package.sh
+          zip_file=$(ls dist/release/vectorcraft-web-*.zip | head -n1)
+          echo "ZIP_FILE=$zip_file" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$(basename "$zip_file" .zip)" >> "$GITHUB_ENV"
+          ls -lh "$zip_file"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vectorcraft-web-ipad
+          path: ${{ env.ZIP_FILE }}
+          retention-days: 14
+
+      - name: Publish ipad-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp "$ZIP_FILE" dist/release/vectorcraft-web-ipad.zip
+          notes="Bản VectorCraft web tối ưu cho iPad Pro 2020 (A12Z, 6 GB RAM, iPadOS 27, Apple Pencil 2 tilt + pressure + palm rejection, Magic Keyboard, giữ giao diện Illustrator desktop).\nNguồn: ${VERSION_NAME} @ ${GITHUB_SHA::12}"
+          if gh release view ipad-latest >/dev/null 2>&1; then
+            gh release upload ipad-latest dist/release/vectorcraft-web-ipad.zip --clobber
+            gh release edit ipad-latest --title "VectorCraft iPad 2020 (${VERSION_NAME})" --notes "$(printf '%b' "$notes")"
+          else
+            gh release create ipad-latest dist/release/vectorcraft-web-ipad.zip \
+              --title "VectorCraft iPad 2020 (${VERSION_NAME})" \
+              --notes "$(printf '%b' "$notes")" \
+              --prerelease
+          fi

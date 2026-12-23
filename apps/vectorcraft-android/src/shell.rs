@@ -71,8 +71,9 @@ pub(crate) fn run(app: android_activity::AndroidApp) {
     vectorcraft_ui_egui::sysclip::register_formats();
     vectorcraft_text::set_app_font_dir(private.join("Fonts"));
     vectorcraft_text::set_platform_font_files(system_fonts);
-    // The desktop app converts DWG drawings in a second copy of itself, which Android does not let an app start.
-    vectorcraft_engine::dwg::allow_in_process();
+    // DWG stays off, and opening or saving one says so. The desktop app converts them in a second copy of itself, which
+    // an APK's library cannot start, and craft-dwg rules out `allow_in_process` for files from outside: a hostile one can
+    // end the app with every open drawing. DXF needs no worker.
 
     let mut options = eframe::NativeOptions {
         android_app: Some(app),

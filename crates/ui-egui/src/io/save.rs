@@ -3,9 +3,6 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-// The save panel's flow is the desktop's (craft-dialogs is native only); the web downloads.
-#[cfg(not(target_arch = "wasm32"))]
-use craft::dialogs::save::{Compare, SAVE_IN_PROGRESS, SaveDocument, SaveFlow, SaveStep, SaveTarget, WriteId, is_mail_temp_copy};
 #[cfg(not(target_arch = "wasm32"))]
 use craft::host::Files;
 use craft::host::{FileFilter, PickRequest, Picked, Wake};
@@ -27,6 +24,9 @@ use super::{
 };
 use crate::file_asks::{self, Owner};
 use crate::panels::actions::WriteSnapshot;
+// The save panel's flow is the native apps' (craft-dialogs has no web build); the web downloads.
+#[cfg(not(target_arch = "wasm32"))]
+use crate::save_flow::{Compare, SAVE_IN_PROGRESS, SaveDocument, SaveFlow, SaveStep, SaveTarget, WriteId, is_mail_temp_copy};
 
 /// What runs once a save is written, failed or cancelled.
 #[cfg(not(target_arch = "wasm32"))]

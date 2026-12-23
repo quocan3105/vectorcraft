@@ -35,19 +35,19 @@
 use std::sync::{Arc, Weak, mpsc};
 
 use craft::theme::variant::Tone;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 use craft::ui::buttons::Button;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 use craft::ui::contract::Props as _;
 use craft::ui::contract::{Bind, Politeness, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::dialog_id;
 use craft::ui::display::{Picture, PictureSize, Progress, Text};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 use craft::ui::layout_components::Row;
 use craft::ui::layout_components::Stack;
 use craft::ui::list::{ThumbAspect, ThumbSize};
 use craft::ui::notices::{Notice, NoticeLayout};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 use craft::ui::patterns::form_dialogs::CustomContext;
 use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog, Param, ParamDialog, ParamKind, ParamResult};
 use craft::ui::primitives::{ContentPainterCx, StrokeWidth};
@@ -79,10 +79,10 @@ const CLOSING: &str = "closing";
 const SENT: &str = "__sent";
 /// The `usbDevice` value that sends to the one connected cutter with the chosen machine's USB ids
 /// ([`vectorcraft_cut::device::default_usb_cutter`]).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 const FIRST_CUTTER: &str = "first";
 /// The serial speed by default, bits per second.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 const DEFAULT_BAUD: i64 = 9600;
 /// How often the dialog draws again while a send runs.
 const SEND_REDRAW: std::time::Duration = std::time::Duration::from_millis(100);
@@ -101,14 +101,14 @@ const PANEL: &str = "__panel";
 /// The panel setting rows, which are not remembered.
 const PANEL_KEYS: [&str; 5] = ["panelBladeOffset", "panelForce", "panelQuality", "panelSmoothing", "panelAutoUnroll"];
 /// The `panelBladeOffset` value that leaves the panel's blade offset as it is.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 const KEEP: &str = "keep";
 /// Why a panel button pressed by automation reads or writes nothing.
 const PANEL_BY_PERSON: &str = "Only the person at the keyboard can read or write a cutter's panel settings";
 /// Why a panel button waits while a send runs, and Send while a panel request runs.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 const PANEL_WHILE_SENDING: &str = "a job is being sent: wait for it to end, or cancel it, before reading or writing the cutter's panel";
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 const SEND_WHILE_PANEL: &str = "the cutter's panel is being read or written: wait for it to end before sending";
 
 /// The field the preview row reads: `cut.preview`'s reply for the fields as they stand.
@@ -201,10 +201,10 @@ struct Catalog {
     /// Tool ids and the blade depths each takes, for the tools whose depth the machine sets.
     depths: Vec<(String, (f64, f64))>,
     /// The USB cutters connected when the dialog opened: location and name.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     usb: Vec<(String, String)>,
     /// The first serial port found when the dialog opened.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     serial: Option<String>,
 }
 
@@ -264,7 +264,7 @@ impl Catalog {
 
     /// Adds the USB cutters and serial ports connected now. A listing the system refuses lists
     /// nothing.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     fn with_ports(mut self) -> Self {
         use vectorcraft_cut::device::{self, Connection};
         self.usb = device::usb_cutters()
@@ -347,9 +347,9 @@ pub(crate) struct Open {
 /// What a panel request that ended well brought back. The web build starts no panel request, so
 /// there the enum has no variants.
 enum PanelDone {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     Read(vectorcraft_cut::panel::Report),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     Wrote,
 }
 
@@ -357,7 +357,7 @@ enum PanelDone {
 struct PanelJob {
     /// [`PANEL_READ`] or [`PANEL_WRITE`].
     action: &'static str,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     target: (String, vectorcraft_cut::device::Connection),
     control: Arc<vectorcraft_cut::send::Control>,
     /// What came back, or why the request stopped, once it ends.
@@ -496,7 +496,7 @@ fn rows(catalog: &Arc<Catalog>, fields: &DialogFields) -> Vec<Param> {
 }
 
 /// The rows that say where Send sends the job, each shown for its kind of connection.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn connection_rows(catalog: &Catalog, fields: &DialogFields) -> Vec<Param> {
     let kind = connection_kind(fields);
     let mut cutters = vec![(FIRST_CUTTER.to_string(), Label::from(tl!("Cutter for This Machine").to_string()))];
@@ -521,20 +521,20 @@ fn connection_rows(catalog: &Catalog, fields: &DialogFields) -> Vec<Param> {
 
 /// The kind of connection `fields` choose. When they choose none, it is `usb`, or `serial` in a build
 /// without USB support ([`vectorcraft_cut::device::USB`]).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn connection_kind(fields: &DialogFields) -> &str {
     fields.text("connection").unwrap_or(if vectorcraft_cut::device::USB { "usb" } else { "serial" })
 }
 
 /// The web build sends nothing, so it has no Connection rows.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 fn connection_rows(_: &Catalog, _: &DialogFields) -> Vec<Param> {
     Vec::new()
 }
 
 /// The Cutter Panel rows, shown for a GCC machine: the panel settings to write, each unset or
 /// [`KEEP`] by default, and the buttons that read and write them.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn panel_rows(machine: &MachineRow) -> Vec<Param> {
     use vectorcraft_cut::gcc::{BladeOffset, Series};
     let series = Series::of_id(&machine.id);
@@ -559,14 +559,14 @@ fn panel_rows(machine: &MachineRow) -> Vec<Param> {
 }
 
 /// The web build reaches no cutter, so it has no Cutter Panel rows.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 fn panel_rows(_: &MachineRow) -> Vec<Param> {
     Vec::new()
 }
 
 /// The panel row: Read Panel Settings and Write Panel Settings, then the request that runs or how
 /// the last one ended. The buttons wait while a request runs.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn panel_ui(ui: &mut egui::Ui, fields: &mut DialogFields, cx: &mut CustomContext) -> egui::Response {
     let state = match fields.get(PANEL) {
         Some(FieldValue::Json(v)) => v.clone(),
@@ -603,7 +603,7 @@ fn panel_ui(ui: &mut egui::Ui, fields: &mut DialogFields, cx: &mut CustomContext
 }
 
 /// What a panel request that ended well (`s`, the `__panel` field) reports.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn panel_text(s: &Value) -> String {
     if s["action"] == PANEL_WRITE {
         return tl!("Wrote the panel settings to the cutter.").to_string();
@@ -621,7 +621,7 @@ fn panel_text(s: &Value) -> String {
 
 /// Where `fields` send the job: over USB with no cutter chosen, to the cutter of the machine the job
 /// is written for. An error names a value that is missing or out of range.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn connection(catalog: &Catalog, fields: &DialogFields) -> Result<vectorcraft_cut::device::Connection, String> {
     use vectorcraft_cut::device::{BAUDS, Connection};
     let text = |key: &str| fields.text(key).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
@@ -749,7 +749,7 @@ pub fn open(app: &mut VectorcraftApp) -> Result<Value, String> {
     }
     let reply = app.session.execute("cut.machines", &json!({})).map_err(|e| e.to_string())?;
     let catalog = Catalog::read(&reply);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     let catalog = catalog.with_ports();
     let catalog = Arc::new(catalog);
     let fields = opening(app, &catalog);
@@ -777,7 +777,7 @@ pub fn open(app: &mut VectorcraftApp) -> Result<Value, String> {
 
 /// Send, or Cancel Send while a transfer can still be stopped.
 fn send_button(fields: &DialogFields) -> FooterButton {
-    if cfg!(target_arch = "wasm32") {
+    if cfg!(any(target_arch = "wasm32", target_os = "android")) {
         return FooterButton::new(tl!("Send"), DialogRole::Other)
             .enabled(false)
             .disabled_reason(tl!("Sending to a cutter needs the desktop app: export the cut file instead."))
@@ -935,7 +935,7 @@ pub(crate) fn dry_run(app: &mut VectorcraftApp) -> Result<Value, String> {
 /// Send: starts sending the program `cut.export` would write to the connection the open dialog's
 /// fields name, in the background, and remembers the settings. An error when a send already runs,
 /// a value is missing, or the job is refused.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn start_send(app: &mut VectorcraftApp) -> Result<(), String> {
     require_canceled_worker_finished(app)?;
     let catalog = app.cut_dialog.as_ref().map(|o| Arc::clone(&o.catalog)).ok_or("Cut is not open")?;
@@ -1002,7 +1002,7 @@ fn send_pressed(app: &mut VectorcraftApp) {
         set_field(app, SENT, Some(FieldValue::Json(json!({"ok": false, "message": SEND_BY_PERSON}))));
         return;
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     if let Err(message) = start_send(app) {
         set_field(app, SENT, Some(FieldValue::Json(json!({"ok": false, "message": message}))));
     }
@@ -1090,7 +1090,7 @@ fn wait_for_send(app: &mut VectorcraftApp) {
 
 /// The panel settings the Cutter Panel rows of `fields` give: an unset row, or [`KEEP`], leaves
 /// that setting out. An error names a value the panel does not take.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn panel_settings_of(fields: &DialogFields) -> Result<vectorcraft_cut::gcc::PanelSettings, String> {
     use vectorcraft_cut::gcc::{BladeOffset, PanelSettings};
     let whole = |key: &str, what: &str, max: f64| -> Result<Option<u32>, String> {
@@ -1118,7 +1118,7 @@ fn panel_settings_of(fields: &DialogFields) -> Result<vectorcraft_cut::gcc::Pane
 /// Read Panel Settings or Write Panel Settings (`action`): starts the request in the background
 /// over the connection the open dialog's fields name. An error when a send or another request
 /// runs, the machine is not a GCC one, the connection is a file, or a setting is refused.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn start_panel(app: &mut VectorcraftApp, action: &'static str) -> Result<(), String> {
     use vectorcraft_cut::device::Connection;
     use vectorcraft_cut::gcc::Series;
@@ -1184,7 +1184,7 @@ fn panel_pressed(app: &mut VectorcraftApp, action: &'static str) {
         set_field(app, PANEL, Some(FieldValue::Json(json!({"ok": false, "action": action, "message": PANEL_BY_PERSON}))));
         return;
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     if let Err(message) = start_panel(app, action) {
         set_field(app, PANEL, Some(FieldValue::Json(json!({"ok": false, "action": action, "message": message}))));
     }
@@ -1205,12 +1205,12 @@ fn show_panel(app: &mut VectorcraftApp) {
         let _ = thread.join();
     }
     let action = job.action;
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     let target = job.target.clone();
     if let Some(open) = app.cut_dialog.as_mut() {
         open.panel = None;
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     {
         let current = app.cut_dialog.as_ref().and_then(|open| {
             let fields = fields_of(app)?;
@@ -1223,9 +1223,9 @@ fn show_panel(app: &mut VectorcraftApp) {
         }
     }
     let state = match result {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
         Ok(PanelDone::Wrote) => json!({"ok": true, "action": action}),
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
         Ok(PanelDone::Read(report)) => {
             let c = report.conditions;
             let mut unread = report.unread;
@@ -1559,7 +1559,7 @@ fn preview_ui(ui: &mut egui::Ui, fields: &mut DialogFields, catalog: &Catalog) -
 /// progress, or how the last send ended with the job's warnings that the preview (`previewed`) does
 /// not show.
 fn send_ui(ui: &mut egui::Ui, sending: Option<&Value>, sent: Option<&Value>, previewed: &[Value]) {
-    if cfg!(target_arch = "wasm32") {
+    if cfg!(any(target_arch = "wasm32", target_os = "android")) {
         return;
     }
     Notice::new(Tone::Info, tl!("Sending to a cutter is experimental: it has not been tried on a machine yet.").to_string())

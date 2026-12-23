@@ -8,7 +8,7 @@
 
 /// VectorCraft as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.vectorcraft.png")),
     accent: Some([0xe8, 0x57, 0x3f]),
@@ -81,6 +81,13 @@ pub mod print;
 pub mod recovery;
 pub mod render_worker;
 pub mod retype_runs;
+/// File › Save's flow, from craft-dialogs. That crate depends on rfd, which has no Android build, so Android compiles a
+/// copy of the one module.
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+use craft::dialogs::save as save_flow;
+#[cfg(target_os = "android")]
+#[allow(dead_code, reason = "a copy of a library module, of which the app uses a part")]
+mod save_flow;
 pub mod screen_color;
 pub mod script_palettes;
 pub mod script_runs;
@@ -208,7 +215,7 @@ pub struct VectorcraftApp {
     /// The current context (set by [`Self::adopt_context`]): the dialogs, the overlays and the
     /// window host are read through it.
     ui_ctx: Option<egui::Context>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     pub(crate) updates_rt: updates_ui::Runtime,
     /// The status bar's frame rate ([`frame_rate`]).
     frame_rate: frame_rate::FrameRate,

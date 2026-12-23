@@ -231,7 +231,7 @@ fn agents_can_act(app: &VectorcraftApp) -> bool {
 /// Whether `path` is a mail attachment's temporary copy, which File › Save asks about.
 #[cfg(not(target_arch = "wasm32"))]
 fn is_mail_temp_copy(path: &str) -> bool {
-    craft::dialogs::save::is_mail_temp_copy(std::path::Path::new(path))
+    crate::save_flow::is_mail_temp_copy(std::path::Path::new(path))
 }
 
 /// The web version has no mail attachment copies: it makes no automatic saves.

@@ -62,7 +62,7 @@ pub fn installed_memory() -> Option<u64> {
 
 /// Installed memory in bytes (`MemTotal` in `/proc/meminfo`), or the memory limit of the process's
 /// cgroups where that is lower.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn physical_memory() -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = info.lines().find(|l| l.starts_with("MemTotal:"))?;
@@ -81,7 +81,7 @@ pub fn physical_memory() -> Option<u64> {
 /// listed mount holds sets no limit. A mount whose root lies above the cgroup namespace's root
 /// (`/..`) gives the limit of its mount point alone. `read` reads a file; a file that can't be read, or that holds
 /// `max`, sets no limit.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "android", test))]
 fn cgroup_limit(cgroups: &str, mounts: &str, read: impl Fn(&str) -> Option<String>) -> Option<u64> {
     let mut lowest: Option<u64> = None;
     for line in cgroups.lines() {
@@ -132,7 +132,7 @@ fn cgroup_limit(cgroups: &str, mounts: &str, read: impl Fn(&str) -> Option<Strin
 
 /// The root and the mount point of each cgroup v2 mount (`v2`) or cgroup v1 mount with the
 /// `memory` controller in `/proc/self/mountinfo` (`mounts`), with their octal escapes decoded.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "android", test))]
 fn cgroup_mounts(mounts: &str, v2: bool) -> Vec<(String, String)> {
     mounts
         .lines()
@@ -149,7 +149,7 @@ fn cgroup_mounts(mounts: &str, v2: bool) -> Vec<(String, String)> {
 }
 
 /// A path field of `/proc/self/mountinfo` with its octal escapes (`\040` for a space) decoded.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "android", test))]
 fn mountinfo_unescape(field: &str) -> String {
     let mut bytes = Vec::with_capacity(field.len());
     let mut rest = field.as_bytes();
@@ -194,7 +194,7 @@ fn sysctl_bytes(out: &[u8]) -> Option<u64> {
 }
 
 /// Installed memory in bytes: not read on other targets, the web among them.
-#[cfg(not(any(target_os = "linux", windows, target_os = "macos", target_os = "freebsd")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows, target_os = "macos", target_os = "freebsd")))]
 pub fn physical_memory() -> Option<u64> {
     None
 }

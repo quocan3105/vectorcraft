@@ -5,13 +5,13 @@
 
 use std::path::PathBuf;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 use craft::dialogs::ui::UnavailableWords;
 use craft::host::{FileFilter, Files, Host, PickId, PickKind, PickRequest, Picked};
 use craft::ui::dialog::{DialogId, DialogResult, PromptChoice, StandardPrompt};
 // PLAN: assumed re-export paths for `HostedParamDialog`, `PathRequest` and `Env`.
 use craft::ui::patterns::form_dialogs::HostedParamDialog;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::requests::PathRequest;
 use serde_json::{Map, Value, json};
@@ -376,8 +376,9 @@ pub(crate) fn poll(app: &mut VectorcraftApp) {
                 continue;
             }
             Picked::Unavailable(why) => {
-                // The desktop says what gives it a file dialog; the browser has none for this kind of pick.
-                #[cfg(not(target_arch = "wasm32"))]
+                // The desktop says what gives it a file dialog; the browser has none for this kind of pick, and Android's
+                // picker comes with the system.
+                #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
                 let why = Env::of_root(&ctx).words::<UnavailableWords>().sentence(&why);
                 if !matches!(w.reply, PickReply::OpenWithPickerFailures) {
                     app.status(why);

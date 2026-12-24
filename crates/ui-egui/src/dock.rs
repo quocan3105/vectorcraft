@@ -499,9 +499,9 @@ impl<T: Send + Sync + 'static> Kept<T> {
 /// The time left until numbers shown at `at` may change, when it is `now`: `None` once they may
 /// ([`VectorcraftApp::readout_interval`]).
 pub(crate) fn wait_left(app: &VectorcraftApp, now: f64, at: f64) -> Option<std::time::Duration> {
-    let left = at + app.readout_interval - now;
-    // A clock that went back starts a new wait.
-    (left > 0.0 && left <= app.readout_interval).then(|| std::time::Duration::from_secs_f64(left))
+    // Compared before the interval is added: rounding would end a wait that has only begun. A clock that went back has none.
+    let waited = now - at;
+    (0.0..app.readout_interval).contains(&waited).then(|| std::time::Duration::from_secs_f64(app.readout_interval - waited))
 }
 
 /// A command or preview can change the active drawing between two bodies in one pass.

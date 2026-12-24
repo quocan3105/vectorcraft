@@ -649,6 +649,17 @@ struct GeometrySeen {
 /// The document's revision, the zero point and the reference point that [`GestureGeometry`] was read at.
 type GeometrySource = (Option<(u64, u64)>, craft_geom::Point, usize);
 
+/// The [`GestureGeometry`] the panels show with a [`VectorcraftApp::readout_interval`].
+#[derive(Clone, Copy)]
+struct GeometryShown {
+    shown: GeometrySource,
+    generation: u64,
+    /// When they began to show it.
+    at: f64,
+    /// The newest one, and when it was first seen.
+    latest: (GeometrySource, f64),
+}
+
 /// Whether `a` and `b` list other symbols: a symbol whose art is not held in the same `Arc` counts as changed.
 fn symbols_differ(a: &[vectorcraft_doc::Symbol], b: &[vectorcraft_doc::Symbol]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(x, y)| !std::sync::Arc::ptr_eq(&x.art, &y.art) || x.name != y.name || x.dynamic != y.dynamic)
@@ -657,7 +668,8 @@ fn symbols_differ(a: &[vectorcraft_doc::Symbol], b: &[vectorcraft_doc::Symbol]) 
 impl GestureGeometry {
     /// The generation of the active document's [`GestureGeometry`] in this pass, read once per pass of each viewport
     /// ([`Kept`]), and whether the panels run in this pass because it moved. With a [`VectorcraftApp::readout_interval`]
-    /// they never do: they run once for each generation, which moves that long after the last at the soonest.
+    /// they never do: they run once for each generation, which moves that long after the last at the soonest, and while a
+    /// tool drags only once the drag has rested that long, as a run in the middle of a stroke would hold up its ink.
     fn generation(app: &VectorcraftApp, ctx: &egui::Context) -> (u64, bool) {
         if app.readout_interval <= 0.0 {
             return Self::moved(app, ctx);
@@ -666,17 +678,22 @@ impl GestureGeometry {
         let time = ctx.input(|i| i.time);
         // Whatever [`Self::read`] reads is in the document or here.
         let source = (gesture_revision(app), app.ruler_origin(), app.ui.transform_panel.reference_point);
-        if let Some((shown, generation, at)) = ctx.data(|data| data.get_temp::<(GeometrySource, u64, f64)>(id)) {
-            if shown == source {
-                return (generation, false);
+        if let Some(mut kept) = ctx.data(|data| data.get_temp::<GeometryShown>(id)) {
+            if kept.shown == source {
+                return (kept.generation, false);
             }
-            if let Some(left) = wait_left(app, time, at) {
+            if kept.latest.0 != source {
+                kept.latest = (source, time);
+                ctx.data_mut(|data| data.insert_temp(id, kept));
+            }
+            let since = if app.session.interaction_joined_by_tool() { kept.latest.1 } else { kept.at };
+            if let Some(left) = wait_left(app, time, since) {
                 ctx.request_repaint_after(left);
-                return (generation, false);
+                return (kept.generation, false);
             }
         }
         let (generation, _) = Self::moved(app, ctx);
-        ctx.data_mut(|data| data.insert_temp(id, (source, generation, time)));
+        ctx.data_mut(|data| data.insert_temp(id, GeometryShown { shown: source, generation, at: time, latest: (source, time) }));
         (generation, false)
     }
 
@@ -1564,10 +1581,10 @@ mod tests {
         }
     }
 
-    /// With a readout interval, the moves of a drag within it replay the Transform and Properties panels. Each asks for the
-    /// frame that shows where the rectangle is once the interval has passed.
+    /// With a readout interval, the moves of a drag replay the Transform and Properties panels, however long it goes on. Each
+    /// asks for the frame that shows where the rectangle is once the drag has rested for the interval.
     #[test]
-    fn a_readout_interval_spaces_the_runs_of_the_panels_that_show_a_drag() {
+    fn a_readout_interval_holds_the_panels_that_show_a_drag_until_it_rests() {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
         for id in ["transform", "properties"] {
@@ -1586,6 +1603,10 @@ mod tests {
             });
             assert_eq!(runs_in_moves(&mut panel, 30.0, 30.0), 0, "the moves within the interval replay the {id} panel");
             assert!(requested.load(Ordering::Relaxed), "the {id} panel asks for a frame at the interval's end");
+            for _ in 0..3 {
+                panel.advance(600.0);
+                assert_eq!(runs_in_moves(&mut panel, 30.0, 30.0), 0, "a drag that goes on replays the {id} panel");
+            }
             panel.advance(1000.0);
             assert!(runs_in(&mut panel, 1) > 0, "the first frame after the interval runs the {id} panel");
             let at = {

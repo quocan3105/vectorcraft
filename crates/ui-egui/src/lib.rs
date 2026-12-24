@@ -221,8 +221,8 @@ pub struct VectorcraftApp {
     frame_rate: frame_rate::FrameRate,
     /// The least time between two updates of the numbers that follow the pointer, in seconds: the status bar's pointer
     /// position and timings, and the Transform and Properties fields while a tool drags what they show. Laying them out
-    /// takes longer than the rest of such a frame. 0, the default, updates them in every frame. The last numbers always
-    /// show, in a frame of their own if none follows.
+    /// takes longer than the rest of such a frame, so those fields wait until the drag has rested this long. 0, the
+    /// default, updates all of them in every frame. The last numbers always show, in a frame of their own if none follows.
     pub readout_interval: f64,
     /// Hover position in document coordinates.
     pub hover_doc: Option<craft_geom::Point>,

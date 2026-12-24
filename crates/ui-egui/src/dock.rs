@@ -496,6 +496,14 @@ impl<T: Send + Sync + 'static> Kept<T> {
     }
 }
 
+/// The time left until numbers shown at `at` may change, when it is `now`: `None` once they may
+/// ([`VectorcraftApp::readout_interval`]).
+pub(crate) fn wait_left(app: &VectorcraftApp, now: f64, at: f64) -> Option<std::time::Duration> {
+    let left = at + app.readout_interval - now;
+    // A clock that went back starts a new wait.
+    (left > 0.0 && left <= app.readout_interval).then(|| std::time::Duration::from_secs_f64(left))
+}
+
 /// A command or preview can change the active drawing between two bodies in one pass.
 fn gesture_revision(app: &VectorcraftApp) -> Option<(u64, u64)> {
     app.session.active().map(|st| (st.uid, st.revision))
@@ -638,6 +646,9 @@ struct GeometrySeen {
     reference: usize,
 }
 
+/// The document's revision, the zero point and the reference point that [`GestureGeometry`] was read at.
+type GeometrySource = (Option<(u64, u64)>, craft_geom::Point, usize);
+
 /// Whether `a` and `b` list other symbols: a symbol whose art is not held in the same `Arc` counts as changed.
 fn symbols_differ(a: &[vectorcraft_doc::Symbol], b: &[vectorcraft_doc::Symbol]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(x, y)| !std::sync::Arc::ptr_eq(&x.art, &y.art) || x.name != y.name || x.dynamic != y.dynamic)
@@ -645,8 +656,32 @@ fn symbols_differ(a: &[vectorcraft_doc::Symbol], b: &[vectorcraft_doc::Symbol]) 
 
 impl GestureGeometry {
     /// The generation of the active document's [`GestureGeometry`] in this pass, read once per pass of each viewport
-    /// ([`Kept`]), and whether this pass moved it.
+    /// ([`Kept`]), and whether the panels run in this pass because it moved. With a [`VectorcraftApp::readout_interval`]
+    /// they never do: they run once for each generation, which moves that long after the last at the soonest.
     fn generation(app: &VectorcraftApp, ctx: &egui::Context) -> (u64, bool) {
+        if app.readout_interval <= 0.0 {
+            return Self::moved(app, ctx);
+        }
+        let id = egui::Id::unique(("dock-gesture", "geometry-shown", ctx.viewport_id()));
+        let time = ctx.input(|i| i.time);
+        // Whatever [`Self::read`] reads is in the document or here.
+        let source = (gesture_revision(app), app.ruler_origin(), app.ui.transform_panel.reference_point);
+        if let Some((shown, generation, at)) = ctx.data(|data| data.get_temp::<(GeometrySource, u64, f64)>(id)) {
+            if shown == source {
+                return (generation, false);
+            }
+            if let Some(left) = wait_left(app, time, at) {
+                ctx.request_repaint_after(left);
+                return (generation, false);
+            }
+        }
+        let (generation, _) = Self::moved(app, ctx);
+        ctx.data_mut(|data| data.insert_temp(id, (source, generation, time)));
+        (generation, false)
+    }
+
+    /// The generation of this pass's reading, and whether this pass moved it.
+    fn moved(app: &VectorcraftApp, ctx: &egui::Context) -> (u64, bool) {
         Kept::generation(
             ctx,
             "geometry",
@@ -1526,6 +1561,40 @@ mod tests {
             }
             runs_in(&mut panel, 1);
             assert_eq!(runs_in(&mut panel, 5), 0, "frames of the drag without a move replay the {id} panel");
+        }
+    }
+
+    /// With a readout interval, the moves of a drag within it replay the Transform and Properties panels. Each asks for the
+    /// frame that shows where the rectangle is once the interval has passed.
+    #[test]
+    fn a_readout_interval_spaces_the_runs_of_the_panels_that_show_a_drag() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for id in ["transform", "properties"] {
+            let mut panel = panel(id);
+            panel.app().readout_interval = 1000.0;
+            start_drag(&mut panel, "selection", 30.0, 30.0);
+            runs_in(&mut panel, 1);
+            let shown = panel.value("X position");
+            let requested = Arc::new(AtomicBool::new(false));
+            let observed = Arc::clone(&requested);
+            panel.ctx().set_repaint_observer(move |request| {
+                // The long delay distinguishes the interval's end from immediate and animation repaints.
+                if (500.0..=1000.0).contains(&request.delay.as_secs_f64()) {
+                    observed.store(true, Ordering::Relaxed);
+                }
+            });
+            assert_eq!(runs_in_moves(&mut panel, 30.0, 30.0), 0, "the moves within the interval replay the {id} panel");
+            assert!(requested.load(Ordering::Relaxed), "the {id} panel asks for a frame at the interval's end");
+            panel.advance(1000.0);
+            assert!(runs_in(&mut panel, 1) > 0, "the first frame after the interval runs the {id} panel");
+            let at = {
+                let mut app = panel.app();
+                app.selection_bounds().unwrap().center().x - app.ruler_origin().x
+            };
+            let value = panel.value("X position");
+            assert_ne!(value, shown, "the {id} panel shows that the rectangle moved");
+            assert!(value.as_deref().and_then(leading_number).is_some_and(|got| (got - at).abs() < 0.01), "at {at}: {value:?}");
         }
     }
 

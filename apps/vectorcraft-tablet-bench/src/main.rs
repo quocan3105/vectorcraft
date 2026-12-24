@@ -91,6 +91,7 @@ impl Window {
         }
         let mut app = VectorcraftApp::new(session, services);
         app.session.prefs.touch_workspace = false;
+        app.readout_interval = 0.2;
         let fonts = vectorcraft_ui_egui::configure_ui_fonts(&ctx, app.ui_language(), None);
         vectorcraft_ui_egui::panels::properties::install_tool_draft_input(&ctx);
         embed::install(&ctx, spec, &fonts).map_err(|error| error.to_string())?;

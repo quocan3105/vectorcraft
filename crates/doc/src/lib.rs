@@ -23,6 +23,8 @@ pub mod depth;
 pub mod dimension;
 pub mod flare;
 pub mod generated;
+mod gesture_bounds;
+pub use gesture_bounds::GestureBounds;
 pub mod graph;
 mod halftone_radii;
 pub mod hit;

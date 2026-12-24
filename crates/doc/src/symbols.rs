@@ -153,7 +153,7 @@ pub struct SymbolBoxes<'a> {
 /// art is held by a weak pointer. While a weak pointer to an art's allocation is held, nothing else
 /// can be at that address, and the art can't be changed in place (`Arc::make_mut` moves it), so art
 /// changed in any way no longer matches, as in the cache of `Document::inline_cycles`.
-struct KeptKey {
+pub(crate) struct KeptKey {
     symbols: Vec<(String, std::sync::Weak<Node>)>,
     guides: Option<serde_json::Value>,
     inputs: (u64, bool),
@@ -163,7 +163,7 @@ impl KeptKey {
     /// The key of the document's 9-slice guides.
     const GUIDES: &str = crate::symbol_nine_slice::SYMBOL_NINE_SLICE;
 
-    fn of(doc: &Document, inputs: (u64, bool)) -> Self {
+    pub(crate) fn of(doc: &Document, inputs: (u64, bool)) -> Self {
         KeptKey {
             symbols: doc.symbols.iter().map(|s| (s.name.clone(), Arc::downgrade(&s.art))).collect(),
             guides: doc.unknown.get(Self::GUIDES).cloned(),
@@ -172,7 +172,7 @@ impl KeptKey {
     }
 
     /// Does this describe `doc`'s symbols as they are now, with inputs `inputs`?
-    fn is_of(&self, doc: &Document, inputs: (u64, bool)) -> bool {
+    pub(crate) fn is_of(&self, doc: &Document, inputs: (u64, bool)) -> bool {
         self.inputs == inputs
             && self.symbols.len() == doc.symbols.len()
             && self.symbols.iter().zip(&doc.symbols).all(|((name, art), s)| std::ptr::eq(art.as_ptr(), Arc::as_ptr(&s.art)) && *name == s.name)

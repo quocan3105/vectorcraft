@@ -391,6 +391,8 @@ pub(crate) struct ContentBoundsSource {
     pub fonts: u64,
     pub revision: u64,
     pub rect: Option<craft_geom::Rect>,
+    /// The boxes measured in the gesture that drew the snapshot, which its next preview measures from.
+    pub gesture: Option<vectorcraft_doc::GestureBounds>,
 }
 
 /// [`CanvasCache::placed_keys`]: a document's [`CacheKey::placed`] and the placed-document bitmap

@@ -546,14 +546,24 @@ impl VectorcraftApp {
         #[cfg(test)]
         CONTENT_MEASURES.with(|n| n.set(n.get() + 1));
         let boards = st.doc.artboards.iter().map(|a| a.rect).reduce(|r, a| r.union(a));
-        let b = craft_geom::union_opt(st.doc.art_bounds(), boards);
+        // A gesture's preview shares the art it leaves alone with the document the gesture began from.
+        let began = st.interaction.as_ref().map(|it| &it.doc);
+        let gesture = began.map(|began| {
+            let last = self.canvas.content_bounds_sources.remove(&st.uid).filter(|source| source.fonts == fonts);
+            let last = last.and_then(|source| source.gesture).filter(|gesture| gesture.is_of(began));
+            last.unwrap_or_else(|| vectorcraft_doc::GestureBounds::new(began))
+        });
+        let art = match began.zip(gesture.as_ref()) {
+            Some((began, gesture)) => gesture.art_bounds(began, &st.doc),
+            None => st.doc.art_bounds(),
+        };
+        let b = craft_geom::union_opt(art, boards);
         // An older snapshot of this drawing and the drawings that have closed leave the cache.
         self.canvas.content_bounds.retain(|((uid, _), _)| *uid != st.uid && docs.iter().any(|d| d.uid == *uid));
         self.canvas.content_bounds.push((key, b));
         self.canvas.content_bounds_sources.retain(|uid, _| docs.iter().any(|d| d.uid == *uid));
-        self.canvas
-            .content_bounds_sources
-            .insert(st.uid, crate::caches::ContentBoundsSource { doc: std::sync::Arc::downgrade(&st.doc), fonts, revision: st.revision, rect: b });
+        let source = crate::caches::ContentBoundsSource { doc: std::sync::Arc::downgrade(&st.doc), fonts, revision: st.revision, rect: b, gesture };
+        self.canvas.content_bounds_sources.insert(st.uid, source);
         b
     }
 }

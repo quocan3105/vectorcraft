@@ -53,6 +53,41 @@ impl Navigation {
     }
 }
 
+/// The numbers of the status bar that can change in every frame.
+#[derive(Clone, PartialEq)]
+struct Readouts {
+    /// The pointer's X and Y, and the suffix of their unit.
+    pointer: ([String; 2], &'static str),
+    times: [String; 3],
+    lang: crate::i18n::Lang,
+}
+
+impl Readouts {
+    /// The numbers to show in this pass: the ones shown last until [`VectorcraftApp::readout_interval`] has passed.
+    fn of(app: &VectorcraftApp, ctx: &egui::Context) -> Self {
+        let lang = crate::i18n::current();
+        let names = ["render", "ui"].map(|name| crate::i18n::tr_ctx(lang, "diagnostics", name));
+        let now = Self { pointer: pointer_readout(app), times: timing_readout(app, names[0], names[1]), lang };
+        if app.readout_interval <= 0.0 {
+            return now;
+        }
+        let id = egui::Id::unique("status-bar-readouts");
+        let time = ctx.input(|i| i.time);
+        if let Some((shown, at)) = ctx.data(|data| data.get_temp::<(Self, f64)>(id))
+            && let Some(left) = crate::dock::wait_left(app, time, at)
+            && shown.lang == lang
+        {
+            // Each frame has its own timings, so they ask for none.
+            if shown.pointer != now.pointer {
+                ctx.request_repaint_after(left);
+            }
+            return shown;
+        }
+        ctx.data_mut(|data| data.insert_temp(id, (now.clone(), time)));
+        now
+    }
+}
+
 fn pointer_readout(app: &VectorcraftApp) -> ([String; 2], &'static str) {
     let unit = app.session.general_unit();
     let origin = app.ruler_origin();
@@ -73,7 +108,6 @@ pub(crate) fn status_version(app: &VectorcraftApp, ctx: &egui::Context) -> Optio
         return None;
     }
     let held = crate::canvas::held_mods(ctx);
-    let lang = crate::i18n::current();
     let busy = busy_labels(app);
     let message = busy.is_empty().then(|| {
         let notes = status_notes(&app.ui);
@@ -88,8 +122,7 @@ pub(crate) fn status_version(app: &VectorcraftApp, ctx: &egui::Context) -> Optio
         (
             Navigation::of(app),
             artboards,
-            pointer_readout(app),
-            timing_readout(app, crate::i18n::tr_ctx(lang, "diagnostics", "render"), crate::i18n::tr_ctx(lang, "diagnostics", "ui")),
+            Readouts::of(app, ctx),
             super::control_bar::SnapChecks::of(app),
             app.ui.status_bar_show,
             info_text(app, &held).0,
@@ -122,8 +155,7 @@ pub fn status_bar(app: &mut VectorcraftApp, ui: &mut Ui) {
     let (mut show_pick, mut stop) = (None, false);
     let mut snapping = Vec::new();
     // With no hover point the axes stay empty and keep their width.
-    let (pointer, suffix) = pointer_readout(app);
-    let times = timing_readout(app, render, ui_name);
+    let Readouts { pointer: (pointer, suffix), times, .. } = Readouts::of(app, ui.ctx());
     let checks = super::control_bar::SnapChecks::of(app);
     // Convenience controls leave first: direct toggles, then the menu. The existing timings and pointer position
     // retain their priority, and all trailing groups leave before the navigation, info field or message narrows.
@@ -641,6 +673,29 @@ mod tests {
         panel.app().hover_doc = None;
         panel.frame();
         assert!(!panel.texts().iter().any(|(text, _)| text.starts_with("X:")), "leaving the canvas empties the readout");
+    }
+
+    /// With a readout interval, the pointer position and the timings change once an interval, however many frames come in it.
+    #[test]
+    fn a_readout_interval_holds_the_moving_numbers_until_it_has_passed() {
+        let mut panel = settled_status_bar();
+        panel.app().readout_interval = 1.0;
+        panel.frame();
+        let before = readout_runs();
+        for x in [7.0, 8.0, 9.0] {
+            {
+                let mut app = panel.app();
+                app.hover_doc = Some(craft_geom::Point::new(x, 5.0));
+                app.perf.frame_ms += 1.0;
+            }
+            panel.frame();
+        }
+        assert_eq!(readout_runs(), before, "frames within the interval replay the readouts");
+        panel.advance(1.0);
+        panel.frame();
+        let after = readout_runs();
+        assert!(after.0 > before.0 && after.1 > before.1, "the first frame after the interval runs them");
+        assert!(panel.texts().iter().any(|(text, _)| text.starts_with("X: 9")), "and shows where the pointer is: {:?}", panel.texts());
     }
 
     /// A new written time runs the timings alone and shows it; a time that writes as before replays them.

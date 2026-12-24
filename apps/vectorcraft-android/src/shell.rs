@@ -160,6 +160,8 @@ impl Shell {
             // The desktop workspace stays when a finger touches the screen; Preferences › Devices turns the switch on.
             app.session.prefs.touch_workspace = false;
         }
+        // Laying out the numbers that follow the pen takes longer than the rest of a frame, and nobody reads 120 a second.
+        app.readout_interval = 0.2;
         let fonts = vectorcraft_ui_egui::configure_ui_fonts(ctx, app.ui_language(), None);
         vectorcraft_ui_egui::panels::properties::install_tool_draft_input(ctx);
         embed::install(ctx, spec, &fonts).map_err(|error| error.to_string())?;

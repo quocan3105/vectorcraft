@@ -182,6 +182,10 @@ impl Shell {
             let ctx = ctx.clone();
             Pipe::open(Path::new(&path), move || ctx.request_repaint()).inspect_err(|error| log::error!("no mouse and pen input: {error}")).ok()
         });
+        // After the threads started above, which keep every core. The canvas's renderer starts on the interface's cores, with
+        // as many workers whether or not `Cores::tick` has given it the others by then.
+        let cores = Cores::claim();
+        vectorcraft_render::set_usable_cores(cores.as_ref().map(Cores::count));
         Ok(Self {
             app,
             preferences,
@@ -195,8 +199,7 @@ impl Shell {
             to_open: Vec::new(),
             lock: ViewportLock::default(),
             bar: Bar::load(private.join("tablet-bar.json")),
-            // After the threads started above, which keep every core.
-            cores: Cores::claim(),
+            cores,
             last_frame: Instant::now(),
             frame_ms: 0.0,
         })

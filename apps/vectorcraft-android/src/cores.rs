@@ -52,6 +52,11 @@ mod held {
             Some(claimed)
         }
 
+        /// How many fast cores there are.
+        pub(crate) fn count(&self) -> usize {
+            self.fast.count() as usize
+        }
+
         fn hold(&self) -> rustix::io::Result<()> {
             sched_setaffinity(Some(self.thread), &self.fast)?;
             setpriority_process(Some(self.thread), AHEAD)

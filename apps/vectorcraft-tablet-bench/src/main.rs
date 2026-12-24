@@ -4,6 +4,11 @@
 //!
 //! `vectorcraft-tablet-bench [--only NAME] [--seconds S]`. Each line is one scenario: how many frames ran, and the median,
 //! 95th percentile and mean time of a frame in ms. A 120 Hz display leaves 8.3 ms.
+//!
+//! `trained.profdata.xz` beside the manifest is what the tablet recorded of this program, for the APK's compiler: which code
+//! runs, and how often. To record it again, build the packages `vectorcraft-android` and `vectorcraft-tablet-bench` together
+//! for Android, this binary only, with the APK's profile, target CPU and `-Cprofile-generate`; run it on the tablet with
+//! `--seconds 3` and `LLVM_PROFILE_FILE` set; then `llvm-profdata merge -sparse` and `xz -9e` what it wrote.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]

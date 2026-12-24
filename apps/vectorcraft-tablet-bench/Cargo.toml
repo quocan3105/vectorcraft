@@ -1,0 +1,24 @@
+[package]
+name = "vectorcraft-tablet-bench"
+description = "Times VectorCraft's whole window and its canvas at the Galaxy Tab S8's size, without a screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The dependencies and features of apps/vectorcraft-android, so what is timed (and trained, with
+# `-Cprofile-generate`) is the code the APK holds.
+[dependencies]
+craft = { workspace = true, features = ["ui", "platform", "settings", "window"] }
+craft-geom = { workspace = true }
+egui = { workspace = true }
+egui_extras = { workspace = true }
+serde_json = { workspace = true }
+vectorcraft-color = { workspace = true }
+vectorcraft-doc = { workspace = true }
+vectorcraft-engine = { workspace = true, features = ["bundled-fonts", "heif"] }
+vectorcraft-render = { workspace = true }
+vectorcraft-ui-egui = { workspace = true }

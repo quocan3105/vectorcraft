@@ -115,6 +115,8 @@ struct Shell {
     lock: ViewportLock,
     bar: Bar,
     cores: Option<Cores>,
+    /// The graphics processor and what drives it, for the frame counter.
+    graphics: String,
     last_frame: Instant,
     frame_ms: f32,
 }
@@ -168,11 +170,13 @@ impl Shell {
         folders::attach_after(&mut app, private);
 
         let loss = GraphicsLoss::default();
+        let mut graphics = String::new();
         if let Some(state) = &cc.wgpu_render_state {
             let info = state.adapter.get_info();
             let summary = format!("{} ({:?}, {} {})", info.name, info.backend, info.driver, info.driver_info);
             log::info!("graphics: {summary}");
             app.graphics_adapter = Some(summary);
+            graphics = format!("{} {:?}", info.name, info.backend);
             let (loss, ctx) = (loss.clone(), ctx.clone());
             state.set_device_lost_callback(move |reason, message| loss.report(&ctx, format!("{reason:?}: {message}")));
         }
@@ -199,6 +203,7 @@ impl Shell {
             lock: ViewportLock::default(),
             bar: Bar::load(private.join("tablet-bar.json")),
             cores,
+            graphics,
             last_frame: Instant::now(),
             frame_ms: 0.0,
         })
@@ -275,14 +280,8 @@ impl Shell {
         }
     }
 
-    /// Where the bar floats: the active document's canvas, or the room for one.
-    fn canvas(&self, ctx: &egui::Context) -> egui::Rect {
-        let view = self.app.view().map(|view| view.rect);
-        view.filter(|rect| rect.is_positive()).or(self.app.document_area()).unwrap_or_else(|| ctx.content_rect())
-    }
-
     fn show_bar(&mut self, ctx: &egui::Context, view: Option<Placement>) {
-        let canvas = self.canvas(ctx);
+        let canvas = self.app.free_canvas_area().unwrap_or_else(|| ctx.content_rect());
         let size = (self.app.session.prefs.ui_scaling * 100.0).round() as u32;
         match self.bar.show(ctx, canvas, &mut self.lock, view, (size, SIZES)) {
             Some(Pressed::Open) => self.files.open_documents(),
@@ -300,7 +299,7 @@ impl Shell {
                 1000.0 / self.frame_ms.max(0.1),
                 perf.frame_ms,
                 perf.render_ms,
-                self.app.graphics_adapter.as_deref().unwrap_or_default()
+                self.graphics
             );
             self.bar.show_fps(ctx, canvas, text);
         }

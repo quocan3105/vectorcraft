@@ -146,9 +146,12 @@ impl VectorcraftApp {
         self.session.active_index().and_then(|i| self.views.get(i))
     }
 
-    /// Where the document windows are, between the panels, as the last frame laid it out; none before the first.
-    pub fn document_area(&self) -> Option<egui::Rect> {
-        self.canvas.windows.area.filter(|area| area.is_positive())
+    /// The room for controls that float over the drawing, as the last frame laid it out: the active document's canvas
+    /// without its scroll bars, or without a document the room between the panels. None before the first frame.
+    pub fn free_canvas_area(&self) -> Option<egui::Rect> {
+        let (right, bottom) = self.canvas.scroll_bar_strips;
+        let canvas = self.view().map(|view| view.rect.with_max_x(view.rect.right() - right).with_max_y(view.rect.bottom() - bottom));
+        canvas.filter(|canvas| canvas.is_positive()).or(self.canvas.windows.area).filter(|area| area.is_positive())
     }
 
     /// Whether the active document is in Outline view (View › Outline); false without one.

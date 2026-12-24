@@ -146,6 +146,11 @@ impl VectorcraftApp {
         self.session.active_index().and_then(|i| self.views.get(i))
     }
 
+    /// Where the document windows are, between the panels, as the last frame laid it out; none before the first.
+    pub fn document_area(&self) -> Option<egui::Rect> {
+        self.canvas.windows.area.filter(|area| area.is_positive())
+    }
+
     /// Whether the active document is in Outline view (View › Outline); false without one.
     pub fn outline_view(&self) -> bool {
         self.view().is_some_and(|v| v.outline)

@@ -29,15 +29,22 @@ crate-type = ["cdylib", "rlib"]
 craft = { workspace = true }
 egui = { workspace = true }
 log = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# The bar's tests lay its text out.
+egui = { workspace = true, features = ["default_fonts"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 craft = { workspace = true, features = ["ui", "platform", "settings", "window"] }
 vectorcraft-engine = { workspace = true, features = ["bundled-fonts", "heif"] }
 vectorcraft-text = { workspace = true }
 vectorcraft-ui-egui = { workspace = true }
-serde_json = { workspace = true }
 egui_extras = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "android-game-activity"] }
 android-activity = { version = "0.6", features = ["game-activity"] }
-# The input pipe (src/input.rs): a non-blocking open and a wait without `unsafe`. Already in Cargo.lock.
-rustix = { workspace = true, features = ["std", "event", "fs"] }
+# The input pipe (src/input.rs) and the threads' cores and priorities (src/cores.rs) without `unsafe`. Already in Cargo.lock.
+rustix = { workspace = true, features = ["std", "event", "fs", "process", "thread"] }
+# The allocator (src/lib.rs), the one PhotoCraft's Windows app has. Android gives a library loaded by an app no
+# initial-exec thread-locals, so mimalloc must not ask for them.
+mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }

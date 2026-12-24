@@ -2,13 +2,17 @@
 //! Vulkan. `android/` holds the Gradle project and its one Java class, `MainActivity`.
 //!
 //! What a tablet needs beside the desktop app lives here: the system document picker as the file service (`bridge`),
-//! mouse, S Pen and keyboard input winit does not forward on Android (`input`), and a small bar in the corner with Open,
-//! the viewport lock, the interface size and a frame counter (`shell`).
+//! mouse, S Pen and keyboard input winit does not forward on Android (`input`), a small bar over the canvas with Open, the
+//! viewport lock, the interface size and a frame counter (`bar`), and the fast cores for the interface (`cores`).
 
 #![doc(test(attr(deny(unsafe_code))))]
 
 #[cfg(any(target_os = "android", test))]
+mod bar;
+#[cfg(any(target_os = "android", test))]
 mod bridge;
+#[cfg(any(target_os = "android", test))]
+mod cores;
 #[cfg(target_os = "android")]
 mod folders;
 #[cfg(any(target_os = "android", test))]
@@ -19,6 +23,11 @@ mod services;
 mod shell;
 #[cfg(any(target_os = "android", test))]
 mod viewport_lock;
+
+/// Building a frame's interface allocates a great deal, and Android's hardened allocator is slow at it.
+#[cfg(target_os = "android")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// Where Android starts the app: GameActivity's native side calls it on a thread of its own once `MainActivity` is
 /// created. `AndroidApp` is one pointer, passed the same way under the C and the Rust calling convention.

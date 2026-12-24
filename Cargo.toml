@@ -228,6 +228,12 @@ codegen-units = 1
 debug = false
 strip = "symbols"
 
+# The two largest crates, which build side by side: as one unit each they need more memory than a GitHub runner has.
+[profile.android-release.package.vectorcraft-engine]
+codegen-units = 16
+[profile.android-release.package.vectorcraft-ui-egui]
+codegen-units = 16
+
 [patch.crates-io]
 hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "6360dd9d8b46b2ea2c31d734b2130704f20cba37" }
 hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "6360dd9d8b46b2ea2c31d734b2130704f20cba37" }

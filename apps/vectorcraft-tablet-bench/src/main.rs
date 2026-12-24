@@ -1,5 +1,6 @@
 //! Times what the Galaxy Tab S8 app does each frame, without a screen: the whole window laid out and tessellated at the
-//! tablet's size while a pointer hovers, pans, zooms, draws and drags, and the canvas's own rendering by thread count.
+//! tablet's size while a pointer hovers, pans, zooms, draws and drags, the canvas's own rendering by thread count, and
+//! commands behind the menus.
 //!
 //! `vectorcraft-tablet-bench [--only NAME] [--seconds S]`. Each line is one scenario: how many frames ran, and the median,
 //! 95th percentile and mean time of a frame in ms. A 120 Hz display leaves 8.3 ms.
@@ -21,6 +22,10 @@ use vectorcraft_doc::{Appearance, Document, Node};
 use vectorcraft_engine::Session;
 use vectorcraft_render::{RenderOptions, Renderer};
 use vectorcraft_ui_egui::{Services, VectorcraftApp, os_window};
+
+#[cfg(target_os = "android")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// The tablet's screen in pixels, and its pixels a point (340 dpi).
 const SCREEN: Vec2 = Vec2::new(2560.0, 1600.0);
@@ -260,6 +265,60 @@ fn canvas_by_threads(count: usize, only: Option<&str>, seconds: f64) -> Result<(
     Ok(())
 }
 
+/// Commands of everyday work, one after the other on the light drawing. They also show a compiler that is trained with this
+/// program (`-Cprofile-generate`) that their code runs.
+const COMMANDS: [(&str, &str); 25] = [
+    ("text.create", r#"{"x": 100, "y": 100, "text": "VectorCraft Tab S8: đường nét, chữ và màu", "size": 40}"#),
+    ("type.createOutlines", "{}"),
+    ("edit.undo", "{}"),
+    ("select.all", "{}"),
+    ("edit.copy", "{}"),
+    ("edit.paste", "{}"),
+    ("edit.undo", "{}"),
+    ("select.all", "{}"),
+    ("object.group", "{}"),
+    ("edit.undo", "{}"),
+    ("paint.setFill", r##"{"color": "#3366cc"}"##),
+    ("stroke.set", r#"{"weight": 3}"#),
+    ("edit.undo", "{}"),
+    ("edit.undo", "{}"),
+    ("object.pathfinder.unite", "{}"),
+    ("edit.undo", "{}"),
+    ("select.all", "{}"),
+    ("effect.expandAppearance", "{}"),
+    ("edit.undo", "{}"),
+    ("document.serialize", r#"{"format": "svg"}"#),
+    ("document.serialize", r#"{"format": "pdf"}"#),
+    ("select.all", "{}"),
+    ("edit.clear", "{}"),
+    ("edit.undo", "{}"),
+    ("edit.undo", "{}"),
+];
+
+fn commands(only: Option<&str>, seconds: f64) -> Result<(), String> {
+    if only.is_some_and(|only| !"commands".contains(only)) {
+        return Ok(());
+    }
+    let mut session = Session::new();
+    session.add_document(drawing(300)?, None);
+    let mut spent = vec![(vec![], String::new()); COMMANDS.len()];
+    let start = Instant::now();
+    while start.elapsed().as_secs_f64() < seconds {
+        for ((id, params), (spent, note)) in COMMANDS.iter().zip(&mut spent) {
+            let params = serde_json::from_str(params).map_err(|error| format!("{id}: {error}"))?;
+            let start = Instant::now();
+            if let Err(error) = std::hint::black_box(session.execute(id, &params)) {
+                *note = format!("refused: {error}");
+            }
+            spent.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+    for ((id, _), (spent, note)) in COMMANDS.iter().zip(spent) {
+        report(id, spent, &note);
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut only, mut seconds) = (None, 2.0);
@@ -276,7 +335,8 @@ fn run() -> Result<(), String> {
     scenarios("light", Some(300), only, seconds)?;
     scenarios("heavy", Some(20_000), only, seconds)?;
     canvas_by_threads(300, only, seconds)?;
-    canvas_by_threads(20_000, only, seconds)
+    canvas_by_threads(20_000, only, seconds)?;
+    commands(only, seconds)
 }
 
 fn main() -> std::process::ExitCode {

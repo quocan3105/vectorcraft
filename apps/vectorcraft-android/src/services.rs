@@ -57,9 +57,7 @@ pub(crate) fn services(files: &Arc<TabletFiles>) -> Services {
         // Save and Export write from worker threads.
         write_shared: Some(Arc::new(move |path: &str, bytes: &[u8]| write(&shared, path, bytes))),
         write_new: Some(Arc::new(move |path: &str, bytes: &[u8]| write_new(&new, path, bytes))),
-        save_write: Some(Arc::new(move |path: &str, bytes: &[u8]| {
-            fileio::write_save_file(path, bytes).inspect(|()| save.publish(Path::new(path)))
-        })),
+        save_write: Some(Arc::new(move |path: &str, bytes: &[u8]| fileio::write_save_file(path, bytes).inspect(|()| save.publish(Path::new(path))))),
         save_stream: Some(Arc::new(move |path: &str, fill: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>| {
             fileio::write_save_file_with(path, fill).inspect(|()| stream.publish(Path::new(path)))
         })),

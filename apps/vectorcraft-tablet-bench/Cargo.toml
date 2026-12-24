@@ -22,3 +22,7 @@ vectorcraft-doc = { workspace = true }
 vectorcraft-engine = { workspace = true, features = ["bundled-fonts", "heif"] }
 vectorcraft-render = { workspace = true }
 vectorcraft-ui-egui = { workspace = true }
+
+# The APK's allocator.
+[target.'cfg(target_os = "android")'.dependencies]
+mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }

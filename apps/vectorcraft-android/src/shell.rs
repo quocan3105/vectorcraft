@@ -139,9 +139,8 @@ impl Shell {
         let shell_info = ShellInfo::current();
         let caps = shell_info.caps.difference(Caps::VIEWPORTS | Caps::WINDOW_COMMANDS | Caps::SCREEN_CAPTURE);
         let links = Arc::clone(&files);
-        let spec = InstallSpec::new(shell_info.caps(caps), Arc::new(SystemWindows))
-            .app_id(os_window::app_id())
-            .open_links(move |url| links.open_url(url));
+        let spec =
+            InstallSpec::new(shell_info.caps(caps), Arc::new(SystemWindows)).app_id(os_window::app_id()).open_links(move |url| links.open_url(url));
         let pen = PenSource::default();
         let mut services = crate::services::services(&files);
         let spec = vectorcraft_ui_egui::stylus::share_pen(spec, &mut services, Some(pen.clone()));

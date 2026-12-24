@@ -78,7 +78,7 @@ impl ViewportLock {
         if !self.popup {
             return;
         }
-        let area = egui::Area::new(egui::Id::new("tablet_bar_angle")).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -72.0));
+        let area = egui::Area::new(egui::Id::unique("tablet_bar_angle")).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -72.0));
         area.order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::NONE.fill(BACKGROUND).corner_radius(8).inner_margin(8).show(ui, |ui| {
                 ui.set_max_width(260.0);

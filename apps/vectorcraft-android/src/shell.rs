@@ -298,7 +298,7 @@ impl Shell {
     }
 
     fn show_bar(&mut self, ctx: &egui::Context, view: Option<Placement>) {
-        let area = egui::Area::new(egui::Id::new("tablet_bar")).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -30.0));
+        let area = egui::Area::new(egui::Id::unique("tablet_bar")).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -30.0));
         area.order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::NONE.fill(BACKGROUND).corner_radius(8).inner_margin(4).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -355,7 +355,7 @@ impl Shell {
             perf.render_ms,
             self.app.graphics_adapter.as_deref().unwrap_or_default()
         );
-        let area = egui::Area::new(egui::Id::new("tablet_bar_fps")).anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-8.0, -30.0));
+        let area = egui::Area::new(egui::Id::unique("tablet_bar_fps")).anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-8.0, -30.0));
         area.interactable(false).order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::NONE.fill(BACKGROUND).corner_radius(6).inner_margin(6).show(ui, |ui| {
                 ui.label(egui::RichText::new(text).monospace().size(11.0).color(egui::Color32::from_rgb(135, 225, 160)));

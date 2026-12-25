@@ -212,6 +212,9 @@ pub struct VectorcraftApp {
     pub(crate) updates_rt: updates_ui::Runtime,
     /// The status bar's frame rate ([`frame_rate`]).
     frame_rate: frame_rate::FrameRate,
+    /// Minimum time (seconds) between layout updates of geometry panels (Transform / Properties)
+    /// while a tool draws or drags on tablets/web. 0.0 updates every frame (desktop default).
+    pub readout_interval: f64,
     /// Hover position in document coordinates.
     pub hover_doc: Option<craft_geom::Point>,
     /// Text to copy to the system clipboard next (`flush_clipboard_out`) and what came with a

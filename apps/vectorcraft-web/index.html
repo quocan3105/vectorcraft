@@ -6,9 +6,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="VectorCraft">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#262626">
   <title>VectorCraft</title>
+  <link rel="manifest" href="../manifest.webmanifest">
   <!-- Tab and home-screen icons: copied from assets/app-icon (one folder per size, the PNG names are equal). -->
   <link data-trunk rel="copy-file" href="../../assets/app-icon/hicolor/scalable/apps/ai.storyteller.vectorcraft.svg" data-target-path="icons" />
   <link data-trunk rel="copy-file" href="../../assets/app-icon/hicolor/32x32/apps/ai.storyteller.vectorcraft.png" data-target-path="icons/32" />
@@ -16,9 +17,22 @@
   <link rel="icon" type="image/svg+xml" href="icons/ai.storyteller.vectorcraft.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/32/ai.storyteller.vectorcraft.png">
   <link rel="apple-touch-icon" href="icons/256/ai.storyteller.vectorcraft.png">
-  <link data-trunk rel="rust" data-bin="vectorcraft-web" data-wasm-opt="2" data-weak-refs />
+  <script>
+    (function () {
+      var nativeDpr = window.devicePixelRatio || 1;
+      window.__craftNativeDpr = nativeDpr;
+      var raw = parseFloat(new URLSearchParams(location.search).get("dpr") || "");
+      if (Number.isFinite(raw) && raw >= 0.75 && raw <= 2.5) {
+        var clamped = Math.min(raw, nativeDpr);
+        try {
+          Object.defineProperty(window, "devicePixelRatio", { get: function () { return clamped; }, configurable: true });
+        } catch (_) {}
+      }
+    })();
+  </script>
+  <link data-trunk rel="rust" data-bin="vectorcraft-web" data-cargo-profile="wasm-release" data-wasm-opt="s" data-weak-refs />
   <!-- The plug-in worker: checks plug-ins being installed and runs filters off the page (apps/vectorcraft-plugin-worker). -->
-  <link data-trunk rel="rust" href="../vectorcraft-plugin-worker/Cargo.toml" data-bin="vectorcraft-plugin-worker" data-type="worker" data-loader-shim data-wasm-opt="2" />
+  <link data-trunk rel="rust" href="../vectorcraft-plugin-worker/Cargo.toml" data-bin="vectorcraft-plugin-worker" data-type="worker" data-loader-shim data-cargo-profile="wasm-release" data-wasm-opt="s" />
   <style>
     /* iPad: no page scroll, bounce, pinch zoom, text selection or callout; the app takes the gestures. */
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #262626;
@@ -30,12 +44,15 @@
       width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
       height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
       display: block; touch-action: none; }
-    #vectorcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      color: #b8b8b8; font: 14px system-ui, sans-serif; pointer-events: none; }
+    #vectorcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center;
+      color: #b8b8b8; font: 14px system-ui, -apple-system, sans-serif; pointer-events: none; }
+    .vc-spinner { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,0.14);
+      border-top-color: #f59e0b; animation: vc-spin 0.8s linear infinite; }
+    @keyframes vc-spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
   <canvas id="vectorcraft_canvas"></canvas>
-  <div id="vectorcraft_loading">Loading VectorCraft&hellip;</div>
+  <div id="vectorcraft_loading"><div class="vc-spinner"></div><div>Loading VectorCraft&hellip;</div></div>
 </body>
 </html>

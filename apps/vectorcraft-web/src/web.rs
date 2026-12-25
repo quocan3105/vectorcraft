@@ -216,15 +216,36 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
                         if !query().trim_start_matches('?').split('&').any(|kv| kv == "touch-ui") {
                             app.session.prefs.touch_workspace = false;
                         }
+                        // Hold Transform & Properties panel layout while drawing/dragging so
+                        // single-threaded iPad WASM keeps 120 Hz strokes butter-smooth.
+                        app.readout_interval = 0.12;
                         app
                     }
                 };
+                ctx.all_styles_mut(|s| s.animation_time = 0.14);
                 if let Some(scale) = query_param("scale").and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite()) {
                     ctx.set_zoom_factor(scale.clamp(0.75, 1.75));
                 }
                 app.adopt_context(ctx);
-                let viewport_lock = crate::viewport_lock::ViewportLock::from_query(&query());
-                Ok(Box::new(WebShell { app: Some(app), host, canvas: page, loss, dropped: FileDrops::default(), viewport_lock }))
+                let q = query();
+                let viewport_lock = crate::viewport_lock::ViewportLock::from_query(&q);
+                let show_perf = q.trim_start_matches('?').split('&').any(|kv| kv == "perf" || kv == "perf=1");
+                let unsaved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                if host.bridge.is_none() {
+                    guard_unload(unsaved.clone());
+                }
+                Ok(Box::new(WebShell {
+                    app: Some(app),
+                    host,
+                    canvas: page,
+                    loss,
+                    dropped: FileDrops::default(),
+                    viewport_lock,
+                    show_perf,
+                    last_frame_ms: 0.0,
+                    ema_dt_ms: 16.6,
+                    unsaved,
+                }))
             }),
         )
         .await;
@@ -255,11 +276,18 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
     }
 }
 
-/// The runner's options: wgpu (WebGPU where available, else WebGL2; `?webgl` forces WebGL2).
+/// The runner's options: wgpu (WebGPU where available, else WebGL2; `?webgl` forces WebGL2),
+/// tuned with `MemoryHints::MemoryUsage` to stay comfortably within 6 GB iPad Pro 2020 RAM.
 fn web_options() -> eframe::WebOptions {
     let mut options = eframe::WebOptions::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
         create.power_preference = eframe::wgpu::PowerPreference::HighPerformance;
+        let orig_desc = create.device_descriptor.clone();
+        create.device_descriptor = Arc::new(move |adapter| {
+            let mut desc = orig_desc(adapter);
+            desc.memory_hints = eframe::wgpu::MemoryHints::MemoryUsage;
+            desc
+        });
         if query().contains("webgl") {
             create.instance_descriptor.backends = eframe::wgpu::Backends::GL;
         }
@@ -495,6 +523,29 @@ fn notice(lines: &[&str]) {
     }
 }
 
+/// Prevent accidental tab close / reload on standalone web when any document has unsaved edits.
+fn guard_unload(unsaved: Arc<std::sync::atomic::AtomicBool>) {
+    let Some(w) = web_sys::window() else { return };
+    let cb = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        if unsaved.load(std::sync::atomic::Ordering::Relaxed) {
+            e.prevent_default();
+            let _ = js_sys::Reflect::set(&e, &"returnValue".into(), &"".into());
+        }
+    });
+    if w.add_event_listener_with_callback("beforeunload", cb.as_ref().unchecked_ref()).is_ok() {
+        cb.forget();
+    }
+}
+
+fn is_ipad_like() -> bool {
+    let Some(nav) = web_sys::window().map(|w| w.navigator()) else { return false };
+    let ua = nav.user_agent().unwrap_or_default();
+    if ua.contains("iPad") || ua.contains("iPhone") {
+        return true;
+    }
+    ua.contains("Macintosh") && nav.max_touch_points() > 1
+}
+
 /// Wraps the app to read dropped files asynchronously (browsers can't read them synchronously)
 /// and feed them through the inboxes: placed where they were dropped on the canvas, else opened
 /// (libraries, presets, plug-ins and shortcut sets open wherever they are dropped).
@@ -507,9 +558,46 @@ struct WebShell {
     loss: GraphicsLoss,
     dropped: FileDrops,
     viewport_lock: crate::viewport_lock::ViewportLock,
+    show_perf: bool,
+    last_frame_ms: f64,
+    ema_dt_ms: f64,
+    unsaved: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl WebShell {
+    fn draw_perf_hud(&mut self, ctx: &egui::Context) {
+        if !self.show_perf {
+            return;
+        }
+        let now = web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now());
+        if self.last_frame_ms > 0.0 {
+            let dt = (now - self.last_frame_ms).clamp(1.0, 250.0);
+            self.ema_dt_ms = self.ema_dt_ms * 0.85 + dt * 0.15;
+        }
+        self.last_frame_ms = now;
+        let fps = if self.ema_dt_ms > 0.0 { 1000.0 / self.ema_dt_ms } else { 0.0 };
+        let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let text = format!("{fps:.0} fps · {:.1}ms · {dpr:.2}x", self.ema_dt_ms);
+        egui::Area::new(egui::Id::unique("vectorcraft_perf_hud"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-8.0, -28.0))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(egui::Color32::from_rgba_unmultiplied(12, 16, 20, 215))
+                    .corner_radius(egui::CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(text).monospace().size(11.0).color(egui::Color32::from_rgb(245, 195, 85)),
+                            )
+                            .extend(),
+                        );
+                    });
+            });
+    }
+
     /// The graphics were lost (`why`): keep recovery copies, then start again on a new canvas
     /// with the same app once this frame is over (the runner is busy with it until then).
     fn restart(&mut self, why: &str) {
@@ -539,6 +627,7 @@ impl eframe::App for WebShell {
         let Some(app) = &mut self.app else { return };
         app.tick(ctx);
         embed::logic(ctx, || app.close_decision());
+        self.unsaved.store(vectorcraft_ui_egui::unsaved::any_dirty(app), std::sync::atomic::Ordering::Relaxed);
         // A hidden tab runs no UI pass, but its control requests and the host's files still
         // change the documents here.
         if let Some(bridge) = &self.host.bridge {
@@ -550,6 +639,13 @@ impl eframe::App for WebShell {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.dropped.capture(raw);
         raw.events.extend(self.host.pointers.borrow_mut().take());
+        if self.viewport_lock.blocks_zoom() {
+            raw.events.retain(|ev| match ev {
+                egui::Event::Zoom(_) => false,
+                egui::Event::MouseWheel { modifiers, .. } if modifiers.ctrl || modifiers.command || modifiers.mac_cmd => false,
+                _ => true,
+            });
+        }
         if let Some(app) = &mut self.app {
             app.raw_input(ctx, raw);
             embed::before_input(ctx, |out| app.frame_input(out));
@@ -619,6 +715,7 @@ impl eframe::App for WebShell {
                 bridge.report_dirty(app);
             }
         }
+        self.draw_perf_hud(&ctx);
     }
 }
 
@@ -670,8 +767,34 @@ impl RecoveryStore for BrowserStore {
         text.and_then(|t| vectorcraft_format::base64_decode(&t)).ok_or_else(|| format!("{name}: no such recovery entry"))
     }
     fn write(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
-        local_storage()?
-            .set_item(&format!("{RECOVERY_PREFIX}{name}"), &vectorcraft_format::base64_encode(bytes))
+        // Safari caps localStorage at ~5 MiB per origin (~3.6 MiB raw before base64).
+        if bytes.len() > 3_500_000 {
+            return Err("recovery copy exceeds Safari 5 MiB browser storage limit".into());
+        }
+        let storage = local_storage()?;
+        let full_key = format!("{RECOVERY_PREFIX}{name}");
+        let encoded = vectorcraft_format::base64_encode(bytes);
+        if storage.set_item(&full_key, &encoded).is_ok() {
+            return Ok(());
+        }
+        // Evict stale recovery entries from other inactive areas once, then retry.
+        let own_area = name.split('/').next().unwrap_or("");
+        if let Ok(len) = storage.length() {
+            let stale: Vec<String> = (0..len)
+                .filter_map(|i| storage.key(i).ok().flatten())
+                .filter(|k| {
+                    k.strip_prefix(RECOVERY_PREFIX).is_some_and(|rest| {
+                        let area = rest.split('/').next().unwrap_or("");
+                        area != own_area && !self.locks.as_ref().is_some_and(|l| l.held(area))
+                    })
+                })
+                .collect();
+            for k in stale {
+                let _ = storage.remove_item(&k);
+            }
+        }
+        storage
+            .set_item(&full_key, &encoded)
             .map_err(|e| format!("browser storage is full or turned off: {}", js_err(e)))
     }
     fn remove(&self, name: &str) -> Result<(), String> {
@@ -703,21 +826,14 @@ fn page_save(path: &str, bytes: &[u8], save_as: bool) -> Option<Result<(), Strin
     craft_web_host::files::page_save(path, bytes, save_as)
 }
 
-/// Save `bytes` as the file named by the last component of `path`: kept by the page first
-/// ([`page_save`]: the page script's captured downloads, else the page hosting the app), and
-/// downloaded by the browser only when no page takes it.
-fn download(path: &str, bytes: &[u8]) -> Result<(), String> {
-    if let Some(saved) = page_save(path, bytes, false) {
-        return saved;
-    }
+fn anchor_download(name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
     let js = |e: wasm_bindgen::JsValue| format!("{e:?}");
-    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "vectorcraft".into());
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
-    let url = blob_url(bytes, fileio::format_for_name(&name).map_or("application/octet-stream", |f| f.mime))?;
+    let url = blob_url(bytes, mime)?;
     let a: web_sys::HtmlAnchorElement = document.create_element("a").map_err(js)?.dyn_into().map_err(|_| "not an anchor")?;
     a.set_href(&url);
-    a.set_download(&name);
+    a.set_download(name);
     a.style().set_property("display", "none").map_err(js)?;
     let body = document.body().ok_or("no body")?;
     body.append_child(&a).map_err(js)?;
@@ -729,6 +845,69 @@ fn download(path: &str, bytes: &[u8]) -> Result<(), String> {
     });
     // The download has started: a timer that can't be set leaves the URL allocated, no more.
     let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(revoke.unchecked_ref(), 10_000);
+    Ok(())
+}
+
+/// On iPadOS Safari, try `navigator.share({ files })` so exported SVG/PDF/PNG/AI files can save
+/// directly to Files, Photos, or AirDrop; falls back to `<a download>` on non-cancel failure.
+fn try_ipad_share(name: &str, mime: &str, bytes: &[u8]) -> bool {
+    if !is_ipad_like() {
+        return false;
+    }
+    let Some(w) = web_sys::window() else { return false };
+    let nav = w.navigator();
+    let Ok(share_fn) = js_sys::Reflect::get(&nav, &"share".into()).and_then(|v| v.dyn_into::<js_sys::Function>()) else {
+        return false;
+    };
+    let Ok(can_share_fn) = js_sys::Reflect::get(&nav, &"canShare".into()).and_then(|v| v.dyn_into::<js_sys::Function>()) else {
+        return false;
+    };
+    let Ok(file_ctor) = js_sys::Reflect::get(&w, &"File".into()).and_then(|v| v.dyn_into::<js_sys::Function>()) else {
+        return false;
+    };
+    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
+    let bag = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&bag, &"type".into(), &mime.into());
+    let ctor_args = js_sys::Array::of3(&parts, &name.into(), &bag);
+    let Ok(file) = js_sys::Reflect::construct(&file_ctor, &ctor_args) else {
+        return false;
+    };
+    let files = js_sys::Array::of1(&file);
+    let payload = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&payload, &"files".into(), &files);
+    let _ = js_sys::Reflect::set(&payload, &"title".into(), &name.into());
+    if !can_share_fn.call1(&nav, &payload).ok().and_then(|v| v.as_bool()).unwrap_or(false) {
+        return false;
+    }
+    let Ok(promise) = share_fn.call1(&nav, &payload).and_then(|v| v.dyn_into::<js_sys::Promise>()) else {
+        return false;
+    };
+    let fallback_name = name.to_string();
+    let fallback_mime = mime.to_string();
+    let fallback_bytes = bytes.to_vec();
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Err(err) = wasm_bindgen_futures::JsFuture::from(promise).await {
+            let err_name = js_sys::Reflect::get(&err, &"name".into()).ok().and_then(|v| v.as_string()).unwrap_or_default();
+            if err_name != "AbortError" {
+                let _ = anchor_download(&fallback_name, &fallback_mime, &fallback_bytes);
+            }
+        }
+    });
+    true
+}
+
+/// Save `bytes` as the file named by the last component of `path`: kept by the page first
+/// ([`page_save`]: the page script's captured downloads, else the page hosting the app), and
+/// downloaded (or shared on iPadOS) by the browser only when no page takes it.
+fn download(path: &str, bytes: &[u8]) -> Result<(), String> {
+    if let Some(saved) = page_save(path, bytes, false) {
+        return saved;
+    }
+    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "vectorcraft".into());
+    let mime = fileio::format_for_name(&name).map_or("application/octet-stream", |f| f.mime);
+    if !try_ipad_share(&name, mime, bytes) {
+        anchor_download(&name, mime, bytes)?;
+    }
     Ok(())
 }
 

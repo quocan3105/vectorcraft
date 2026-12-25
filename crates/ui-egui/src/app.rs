@@ -260,6 +260,7 @@ impl VectorcraftApp {
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             frame_rate: Default::default(),
+            readout_interval: 0.0,
             hover_doc: None,
             clipboard_out: None,
             fallback_copy,

@@ -638,6 +638,28 @@ struct GeometrySeen {
     reference: usize,
 }
 
+/// The time left until numbers shown at `at` may change, when it is `now`: `None` once they may
+/// ([`VectorcraftApp::readout_interval`]).
+fn wait_left(app: &VectorcraftApp, now: f64, at: f64) -> Option<std::time::Duration> {
+    // Compared before the interval is added: rounding would end a wait that has only begun.
+    let waited = now - at;
+    (0.0..app.readout_interval).contains(&waited).then(|| std::time::Duration::from_secs_f64(app.readout_interval - waited))
+}
+
+/// The document's revision, the zero point and the reference point that [`GestureGeometry`] was read at.
+type GeometrySource = (Option<(u64, u64)>, craft_geom::Point, usize);
+
+/// The [`GestureGeometry`] the panels show with a [`VectorcraftApp::readout_interval`].
+#[derive(Clone, Copy)]
+struct GeometryShown {
+    shown: GeometrySource,
+    generation: u64,
+    /// When they began to show it.
+    at: f64,
+    /// The newest one, and when it was first seen.
+    latest: (GeometrySource, f64),
+}
+
 /// Whether `a` and `b` list other symbols: a symbol whose art is not held in the same `Arc` counts as changed.
 fn symbols_differ(a: &[vectorcraft_doc::Symbol], b: &[vectorcraft_doc::Symbol]) -> bool {
     a.len() != b.len() || a.iter().zip(b).any(|(x, y)| !std::sync::Arc::ptr_eq(&x.art, &y.art) || x.name != y.name || x.dynamic != y.dynamic)
@@ -645,8 +667,35 @@ fn symbols_differ(a: &[vectorcraft_doc::Symbol], b: &[vectorcraft_doc::Symbol]) 
 
 impl GestureGeometry {
     /// The generation of the active document's [`GestureGeometry`] in this pass, read once per pass of each viewport
-    /// ([`Kept`]), and whether this pass moved it.
+    /// ([`Kept`]), and whether this pass moved it. With a [`VectorcraftApp::readout_interval`] > 0, Transform and
+    /// Properties panels replay from MemoView during active tool strokes/drags until the drag rests for the interval.
     fn generation(app: &VectorcraftApp, ctx: &egui::Context) -> (u64, bool) {
+        if app.readout_interval <= 0.0 {
+            return Self::moved(app, ctx);
+        }
+        let id = egui::Id::unique(("dock-geometry-shown", ctx.viewport_id()));
+        let time = ctx.input(|i| i.time);
+        let source = (gesture_revision(app), app.ruler_origin(), app.ui.transform_panel.reference_point);
+        if let Some(mut kept) = ctx.data(|data| data.get_temp::<GeometryShown>(id)) {
+            if kept.shown == source {
+                return (kept.generation, false);
+            }
+            if kept.latest.0 != source {
+                kept.latest = (source, time);
+                ctx.data_mut(|data| data.insert_temp(id, kept));
+            }
+            let since = if app.session.interaction_joined_by_tool() { kept.latest.1 } else { kept.at };
+            if let Some(left) = wait_left(app, time, since) {
+                ctx.request_repaint_after(left);
+                return (kept.generation, false);
+            }
+        }
+        let (generation, _) = Self::moved(app, ctx);
+        ctx.data_mut(|data| data.insert_temp(id, GeometryShown { shown: source, generation, at: time, latest: (source, time) }));
+        (generation, false)
+    }
+
+    fn moved(app: &VectorcraftApp, ctx: &egui::Context) -> (u64, bool) {
         Kept::generation(
             ctx,
             "geometry",

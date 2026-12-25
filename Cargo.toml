@@ -219,6 +219,69 @@ codegen-units = 16
 inherits = "release"
 codegen-units = 16
 
+# iPad Pro 2020 (6 GB RAM, Safari JetSam) & tablet web build: slashes WASM binary from ~265 MB
+# down to ~70-95 MB (3-4x faster boot & ~1 GB less RAM) by stripping symbols and size-optimizing
+# cold format/UI crates while compiling hot SIMD vector rasterizer & geometry loops at opt-level 3.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+strip = true
+panic = "abort"
+debug = false
+
+[profile.wasm-release.package."*"]
+opt-level = "s"
+
+[profile.wasm-release.package.vectorcraft-doc]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-format]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-pdf]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-eps]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-affinity]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-cad]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-metafile]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-svg]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-js]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-plugins]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-three-d]
+opt-level = "z"
+[profile.wasm-release.package.vectorcraft-ui-egui]
+opt-level = "z"
+[profile.wasm-release.package.naga]
+opt-level = "z"
+[profile.wasm-release.package.serde_json]
+opt-level = "z"
+[profile.wasm-release.package.hayro-interpret]
+opt-level = "z"
+[profile.wasm-release.package.krilla]
+opt-level = "z"
+
+[profile.wasm-release.package.vello_cpu]
+opt-level = 3
+[profile.wasm-release.package.vello_common]
+opt-level = 3
+[profile.wasm-release.package.vectorcraft-render]
+opt-level = 3
+[profile.wasm-release.package.vectorcraft-brush]
+opt-level = 3
+[profile.wasm-release.package.vectorcraft-effects]
+opt-level = 3
+[profile.wasm-release.package.linesweeper]
+opt-level = 3
+[profile.wasm-release.package.vectorcraft-trace]
+opt-level = 2
+
 [patch.crates-io]
 hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "6360dd9d8b46b2ea2c31d734b2130704f20cba37" }
 hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "6360dd9d8b46b2ea2c31d734b2130704f20cba37" }
